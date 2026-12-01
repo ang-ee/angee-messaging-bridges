@@ -4,7 +4,6 @@ Each model composes the donors its installed addons contribute, as a composed ho
 would, so the session's merged REBAC policy resolves every field backing.
 """
 
-from angee.intake.models import Need as AbstractNeed
 from angee.knowledge.models import Link as AbstractLink
 from angee.knowledge.models import MarkdownPage as AbstractMarkdownPage
 from angee.knowledge.models import Page as AbstractPage
@@ -21,16 +20,6 @@ from angee.proposals.models import Review as AbstractReview
 from angee.proposals.models import Round as AbstractRound
 from angee.proposals.models import Topic as AbstractTopic
 from angee.spaces.models import VaultSpace
-
-
-class Need(AbstractNeed):
-    """intake target required by the shared framework test composition."""
-
-    class Meta(AbstractNeed.Meta):
-        abstract = False
-        app_label = "intake"
-        db_table = "test_intake_need"
-        rebac_resource_type = "intake/need"
 
 
 class Round(AbstractRound):

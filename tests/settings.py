@@ -53,7 +53,6 @@ INSTALLED_APPS = [
     "angee.portfolio",
     "angee.proposals",
     "angee.work",
-    "angee.intake",
     "angee.messaging_integrate_imap",
     "angee.posts",
     "angee.posts_integrate_youtube",
