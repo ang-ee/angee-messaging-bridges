@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import timedelta
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -79,14 +78,14 @@ def test_refinement_never_reuses_the_short_grant_expiry_when_the_long_grant_omit
     assert "expires_in" not in result and "expires_at" not in result
 
 
-def test_refinement_supplies_the_short_token_proof_to_the_protocol(graph):
-    protocol = Mock(spec=OAuthClientProtocol)
-    protocol.oauth_client = SimpleNamespace(client_secret="synthetic-app-secret", is_public_client=False)
-    protocol.confidential_client_secret.return_value = "synthetic-app-secret"
-    protocol.exchange_grant.return_value = graph["extended_grant"]
+def test_refinement_supplies_the_short_token_proof_to_the_protocol(graph, monkeypatch):
+    client = OAuthClient(client_id="synthetic-client-id", client_secret="synthetic-app-secret")
+    protocol = OAuthClientProtocol(client)
+    exchange = Mock(return_value=graph["extended_grant"])
+    monkeypatch.setattr(protocol, "exchange_grant", exchange)
     MetaFacebook.refine_grant(protocol, {"access_token": "synthetic-short-token"})
-    proof = MetaFacebook.appsecret_proof("synthetic-short-token", protocol.oauth_client)
-    protocol.exchange_grant.assert_called_once_with(
+    proof = MetaFacebook.appsecret_proof("synthetic-short-token", client)
+    exchange.assert_called_once_with(
         "fb_exchange_token", fb_exchange_token="synthetic-short-token", appsecret_proof=proof,
     )
     assert len(proof) == 64
@@ -103,9 +102,10 @@ def test_profile_request_is_signed_with_the_refined_grant():
 
 
 def test_app_proof_matches_the_hmac_sha256_known_answer():
-    client = SimpleNamespace(client_secret="\x0b" * 20, is_public_client=False)
-    assert MetaFacebook.appsecret_proof("Hi There", client) == (
-        "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+    # RFC 4231 case 2 has a printable key that can be an OAuth client secret.
+    client = OAuthClient(client_id="synthetic-client-id", client_secret="Jefe")
+    assert MetaFacebook.appsecret_proof("what do ya want for nothing?", client) == (
+        "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
     )
 
 
@@ -442,14 +442,19 @@ def test_app_proof_uses_current_secret_after_derived_page_attachment(oauth_feed,
 
 @pytest.mark.parametrize("public", [False, True])
 def test_meta_signing_refuses_public_or_secretless_registrations(public):
-    client = SimpleNamespace(is_public_client=public, client_secret="" if not public else "synthetic-secret")
+    client = OAuthClient(
+        client_id="synthetic-client-id",
+        manual_redirect_uri="http://127.0.0.1/callback" if public else "",
+        client_secret="synthetic-secret" if public else "",
+    )
     protocol = OAuthClientProtocol(client)
+    reason = "Public OAuth clients" if public else "has no client secret"
     for sign in (
         lambda: MetaFacebook.appsecret_proof("synthetic-token", client),
         lambda: MetaFacebook.refine_grant(protocol, {"access_token": "synthetic-token"}),
         lambda: MetaFacebook.userinfo_params(protocol, "synthetic-token"),
     ):
-        with pytest.raises(IntegrationError, match="Public OAuth|no client secret"):
+        with pytest.raises(IntegrationError, match=reason):
             sign()
 
 
