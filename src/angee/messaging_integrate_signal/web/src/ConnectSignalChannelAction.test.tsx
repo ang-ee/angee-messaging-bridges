@@ -70,6 +70,7 @@ describe("ConnectSignalChannelAction", () => {
 
     expect(actionMocks.mutationOptions).toEqual({
       invalidateModels: ["messaging.Channel"],
+      transient: true,
     });
     fireEvent.click(screen.getByRole("button", { name: /channel.signal.button/ }));
 
