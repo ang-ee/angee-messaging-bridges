@@ -131,7 +131,8 @@ def test_importer_is_idempotent_and_lands_every_section_through_owners(
         second_result = import_archive(root, channel)
         second_counts = _row_counts()
         post = Message._base_manager.get(is_original_post=True)
-        comment = Message._base_manager.get(parent=post)
+        # Message.reply_to owns conversation ancestry; Message.parent owns access.
+        comment = Message._base_manager.get(reply_to=post)
         direct = Message._base_manager.get(thread__modality=Thread.Modality.DIRECT)
         friend_handle = Handle._base_manager.get(platform="facebook", value="Bob Friend")
     ingested.assert_not_called()

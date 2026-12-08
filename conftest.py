@@ -6,4 +6,6 @@ plugin's ``captured_changeset`` fixture, as in the framework's own host.
 
 from tests import conftest as source_models  # noqa: F401 -- register the shared source graph before database setup
 
-pytest_plugins = ("angee.base.testing.fixtures", "angee.provenance.testing.fixtures")
+pytest_plugins = (
+    "angee.base.testing.fixtures", "angee.provenance.testing.fixtures", "angee.workflows.testing.fixtures",
+)

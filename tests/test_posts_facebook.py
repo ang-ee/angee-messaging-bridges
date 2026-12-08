@@ -199,9 +199,9 @@ def test_history_resumes_across_backend_instances_and_stops_when_exhausted(feed,
         assert advance_stream(state, FacebookFeedBackend(feed)).exhausted
         assert len(calls) == 5
         assert apps.get_model("posts", "Quota").objects.get(integration=feed).quota_used == 5
-        identities = set(apps.get_model("messaging", "Message").objects.filter(channel=feed).values_list(
-            "external_id", flat=True,
-        ))
+        # Ingest retains provider-hidden rows; the default manager excludes trash.
+        messages = apps.get_model("messaging", "Message").objects.including_trashed()
+        identities = set(messages.filter(channel=feed).values_list("external_id", flat=True))
     assert identities == {
         "900001_700001", "900001_700002", "700001_800001", "700001_800002",
         "700001_800003", "700001_800004", "700002_800005",
@@ -276,7 +276,9 @@ def test_stream_records_use_per_record_history_and_trash_hidden_comments(feed, g
             second = advance_stream(first.stream, FacebookFeedBackend(feed))
             assert second.exhausted
             assert events == ["700002_800005"]
-            message = apps.get_model("messaging", "Message").objects.get(channel=feed, external_id="700001_800008")
+            message = apps.get_model("messaging", "Message").objects.including_trashed().get(
+                channel=feed, external_id="700001_800008",
+            )
             assert message.is_trashed
     finally:
         message_ingested.disconnect(observe)
@@ -366,15 +368,14 @@ def test_quota_refusal_uses_the_ledger_period_end_and_skips_transport(feed, monk
     monkeypatch.setattr(timezone, "now", lambda: moment)
     calls = transport(monkeypatch, lambda *args: pytest.fail("Exhausted quota reached Graph"))
     with system_context(reason="test.facebook.quota"):
-        quota = apps.get_model("posts", "Quota").objects
-        period = quota.open_period(
-            integration=feed, scope=FacebookFeedBackend(feed).quota_scope(), now=moment,
-        )
-        period.quota_used = FacebookFeedBackend(feed).policy.quota_limit
-        period.period_end = moment + timedelta(seconds=97)
-        period.save(update_fields=["quota_used", "period_end", "updated_at"])
+        backend = FacebookFeedBackend(feed)
+        period = backend.consume_quota(backend.policy.quota_limit, delivery=True, now=moment)
+        # Quota is system-written only by posts.quota; keep a nonstandard ledger horizon.
+        with system_context(reason="posts.quota"):
+            period.period_end = moment + timedelta(seconds=97)
+            period.save(update_fields=["period_end", "updated_at"])
         with pytest.raises(IntegrationError) as raised:
-            FacebookFeedBackend(feed).extract(stream(feed), 100)
+            backend.extract(stream(feed), 100)
     assert raised.value.transient and raised.value.retry_after == timedelta(seconds=97)
     assert calls == []
 
@@ -724,7 +725,10 @@ def test_hourly_active_window_refresh_observes_changes_without_count_change(
         root_page = advance_stream(state, FacebookFeedBackend(feed))
         result = advance_stream(root_page.stream, FacebookFeedBackend(feed))
         assert result.exhausted and timestamp(result.stream.cursor["recheck_after"]) > moment
-        landed = apps.get_model("messaging", "Message").objects.get(channel=feed, external_id=comment["id"])
+        # Moderation assertions inspect retained rows through the explicit trash selection.
+        landed = apps.get_model("messaging", "Message").objects.including_trashed().get(
+            channel=feed, external_id=comment["id"],
+        )
         assert landed.body_text() == comment["message"]
         assert landed.is_trashed == (change == "hide")
     assert len(calls) == 2
@@ -750,7 +754,10 @@ def test_facebook_pinned_client_connect_error_is_native_not_sent(feed, replier, 
 
     from angee.integrate import http as integrate_http
 
-    monkeypatch.setattr(integrate_http, "resolved_addresses", lambda *args: (ipaddress.ip_address(address),))
+    # Resolution receives the outbound connect timeout under the current transport contract.
+    monkeypatch.setattr(
+        integrate_http, "resolved_addresses", lambda host, port, *, timeout: (ipaddress.ip_address(address),),
+    )
     connections = []
 
     def fail_connect(*args, **kwargs):
