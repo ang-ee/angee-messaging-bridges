@@ -368,15 +368,15 @@ class YouTubeFeedBackend(FeedBackend):
         return ()
 
     def _recent_messages(self, after: int, *, parents_only: bool = False) -> Any:
-        """Use landed identities only for reconciliation, never as stream position."""
+        """Use landed identities, including trash, for reconciliation, never as stream position."""
 
         floor = timezone.now() - timedelta(days=self.policy.active_thread_days)
-        rows = apps.get_model("messaging", "Message").objects.filter(
+        rows = apps.get_model("messaging", "Message").objects.including_trashed().filter(
             channel_id=self.bridge.pk, platform="youtube", is_original_post=False, pk__gt=after,
         ).filter(Q(sent_at__gte=floor) | Q(replies__sent_at__gte=floor))
         if parents_only:
-            rows = rows.filter(parent__is_original_post=True).exclude(metadata__youtube__thread_id="")
-        return rows.select_related("post_metrics", "parent").order_by("pk").distinct()
+            rows = rows.filter(reply_to__is_original_post=True).exclude(metadata__youtube__thread_id="")
+        return rows.select_related("post_metrics", "reply_to").order_by("pk").distinct()
 
     def _recheck_threads(
         self, stream: Any, state: ReobserveCursor, bound: int, *, deadline: float | None,
@@ -414,7 +414,7 @@ class YouTubeFeedBackend(FeedBackend):
         state.active_after = candidates[-1].pk
         by_id = {row.external_id: row for row in candidates}
         hidden_parents = {
-            row.parent_id for row in candidates if row.parent is not None and row.parent.provider_hidden
+            row.reply_to_id for row in candidates if row.reply_to is not None and row.reply_to.provider_hidden
         }
         try:
             data = self._request("comments.list", id=",".join(by_id), part="snippet", textFormat="plainText")
@@ -430,12 +430,12 @@ class YouTubeFeedBackend(FeedBackend):
                 # Id reads omit moderationStatus. Complete owner scans can clear
                 # a prior hold; incomplete scans retain the previous evidence.
                 covered = (
-                    row.parent is not None and row.parent.is_original_post
+                    row.reply_to is not None and row.reply_to.is_original_post
                     and state.moderation_complete and state.moderation_floor is not None
                     and row.sent_at is not None and row.sent_at >= state.moderation_floor
                 )
                 held = row.external_id in state.hidden_ids or (prior_hidden and not covered)
-                if row.parent_id is not None and row.parent_id in hidden_parents:
+                if row.reply_to_id is not None and row.reply_to_id in hidden_parents:
                     held = True
                 records.append(comment_post(
                     raw, video_id=metadata["video_id"], channel_id=self.bridge.external_id,
@@ -457,7 +457,7 @@ class YouTubeFeedBackend(FeedBackend):
 
         chosen = state.pending[:min(_ID_LIMIT, max(1, bound // 2))]
         if isinstance(state, ReobserveCursor):
-            existing = set(apps.get_model("messaging", "Message").objects.filter(
+            existing = set(apps.get_model("messaging", "Message").objects.including_trashed().filter(
                 channel_id=self.bridge.pk, platform="youtube", is_original_post=True,
                 external_id__in=[work.video_id for work in chosen],
             ).values_list("external_id", flat=True))
@@ -530,13 +530,13 @@ class YouTubeFeedBackend(FeedBackend):
         if changed_only:
             usable = [entry for entry in usable if state.force or entry[2] != counts.get(entry[1]["id"])]
         prior_hidden = {
-            row.external_id for row in apps.get_model("messaging", "Message").objects.filter(
+            row.external_id for row in apps.get_model("messaging", "Message").objects.including_trashed().filter(
                 channel_id=self.bridge.pk, platform="youtube", external_id__in=comments, is_trashed=True,
                 metadata__local__has_key="provider_hidden",
             ) if row.provider_hidden
         } if changed_only else set()
         video_ids = list(dict.fromkeys(work.video_id for work, _, _ in usable))
-        existing = set(apps.get_model("messaging", "Message").objects.filter(
+        existing = set(apps.get_model("messaging", "Message").objects.including_trashed().filter(
             channel_id=self.bridge.pk, platform="youtube", is_original_post=True, external_id__in=video_ids,
         ).values_list("external_id", flat=True))
         missing = [identity for identity in video_ids if identity not in existing]
@@ -589,7 +589,7 @@ class YouTubeFeedBackend(FeedBackend):
             return ()
         rows = _items(data, bound)
         prior_hidden = {
-            row.external_id for row in apps.get_model("messaging", "Message").objects.filter(
+            row.external_id for row in apps.get_model("messaging", "Message").objects.including_trashed().filter(
                 channel_id=self.bridge.pk, platform="youtube", external_id__in=[_identity(raw) for raw in rows],
                 is_trashed=True, metadata__local__has_key="provider_hidden",
             ) if row.provider_hidden

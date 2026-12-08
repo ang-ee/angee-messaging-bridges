@@ -11,15 +11,23 @@ from angee.knowledge.models import RecordBinding as AbstractRecordBinding
 from angee.knowledge.models import Vault as AbstractVault
 from angee.money.models import Currency as AbstractCurrency
 from angee.money.models import CurrencyRate as AbstractCurrencyRate
-from angee.money.models import MoneyRole as AbstractMoneyRole
 from angee.projects.models import VaultProjects
 from angee.proposals.models import Answer as AbstractAnswer
+from angee.proposals.models import Call as AbstractCall
 from angee.proposals.models import Proposal as AbstractProposal
-from angee.proposals.models import ProposalsRole as AbstractProposalsRole
 from angee.proposals.models import Review as AbstractReview
 from angee.proposals.models import Round as AbstractRound
 from angee.proposals.models import Topic as AbstractTopic
 from angee.spaces.models import VaultSpace
+
+
+class Call(AbstractCall):
+    """Concrete request root backing Round.call and Topic.call, as in the framework test host."""
+
+    class Meta(AbstractCall.Meta):
+        abstract = False
+        app_label = "proposals"
+        db_table = "test_proposals_call"
 
 
 class Round(AbstractRound):
@@ -78,16 +86,6 @@ class Review(AbstractReview):
         rebac_resource_type = "proposals/review"
 
 
-class ProposalsRole(AbstractProposalsRole):
-    """proposals target required by the shared framework test composition."""
-
-    class Meta:
-        abstract = False
-        app_label = "proposals"
-        managed = False
-        rebac_resource_type = "proposals/role"
-
-
 class Currency(AbstractCurrency):
     """money target required by the shared framework test composition."""
 
@@ -106,16 +104,6 @@ class CurrencyRate(AbstractCurrencyRate):
         app_label = "money"
         db_table = "test_money_rate"
         rebac_resource_type = "money/rate"
-
-
-class MoneyRole(AbstractMoneyRole):
-    """money target required by the shared framework test composition."""
-
-    class Meta(AbstractMoneyRole.Meta):
-        abstract = False
-        app_label = "money"
-        managed = False
-        rebac_resource_type = "money/role"
 
 
 class Vault(VaultSpace, VaultProjects, AbstractVault):

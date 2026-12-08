@@ -183,10 +183,10 @@ def test_bridge_addon_uses_shared_archive_workflows(addon: str) -> None:
     )
 
 
-def test_shared_archive_resources_publish_file_and_drive_graphs(db: None) -> None:
-    """The framework resource publishes one native graph for each storage subject."""
+def test_shared_archive_resources_publish_file_and_drive_graphs(db: None, workflow_scheduler: list) -> None:
+    """Publishing executable archive graphs requires the host's explicit scheduler selection."""
 
-    del db
+    del db, workflow_scheduler
     config = apps.get_app_config("workflows_integrate")
     result = Resource.objects.load_addons((config,), tiers=[Resource.Tier.INSTALL])
     assert result.loaded == 2

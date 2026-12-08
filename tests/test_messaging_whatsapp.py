@@ -1942,11 +1942,16 @@ def test_resolve_channel_lids_skips_an_alias_a_concurrent_run_resolved(whatsapp_
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("source_name,target_name", [("", ""), ("Alias", ""), ("", "Kept"), ("Alias", "Kept")])
-def test_lid_dry_run_matches_kept_target_name_without_business_writes(whatsapp_tables, source_name, target_name):
+def test_lid_dry_run_matches_kept_target_name_without_business_writes(
+    whatsapp_tables, source_name, target_name, settings,
+):
     from django.apps import apps
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
+    # Native bypass audit rows are opt-in; retain the positive audit-only-write assertion below.
+    settings.REBAC_AUDIT_ENABLED = True
+    settings.REBAC_AUDIT_BYPASSES = True
     channel = _whatsapp_channel("whatsapp-lid-dry-run")
     _ingest_whatsapp(
         channel,

@@ -52,27 +52,26 @@ from angee.projects.models import DriveProjects, FolderProjects
 from angee.projects.testing import models as projects_models  # noqa: F401 -- register shared FK targets
 from angee.proposals.models import DriveProposalAccess, FileProposalAccess
 from angee.storage.models import Backend as AbstractStorageBackend
+from angee.storage.models import Blob as AbstractBlob
 from angee.storage.models import Drive as AbstractDrive
 from angee.storage.models import File as AbstractFile
-from angee.storage.models import FileAttachment as AbstractFileAttachment
 from angee.storage.models import Folder as AbstractFolder
 from angee.storage.models import MimeType as AbstractMimeType
-from angee.storage.models import StorageRole as AbstractStorageRole
 from angee.tags.testing import models as tags_models  # noqa: F401 -- register shared FK targets
 from tests import host_models  # noqa: F401 -- register the shared composition's remaining FK targets
 
 
 @pytest.fixture
 def replier(feed: Any) -> Any:
-    """Give a dedicated reply principal only channel read and reply access."""
+    """Channel replies require ``comment``, inherited from the integration's commenter grant."""
 
     with system_context(reason="test.feed.replier"):
         user = get_user_model().objects.create_user(username="feed-replier")
         channel = apps.get_model("messaging", "Channel").objects.get(pk=feed.pk)
-        channel.system_grant_record_access("reader", user)
-        channel.system_grant_record_access("replier", user)
+        integration = Integration.objects.get(pk=feed.pk)
+        integration.system_grant_record_access("commenter", user)
     assert channel.with_actor(user).has_access("read")
-    assert channel.with_actor(user).has_access("reply")
+    assert channel.with_actor(user).has_access("comment")
     assert not channel.with_actor(user).has_access("write")
     return user
 
@@ -346,6 +345,15 @@ class MimeType(AbstractMimeType):
         db_table = "test_storage_mimetype"
 
 
+class Blob(AbstractBlob):
+    """Concrete byte identity required by File.blob, matching the framework test host."""
+
+    class Meta(AbstractBlob.Meta):
+        abstract = False
+        app_label = "storage"
+        db_table = "test_storage_blob"
+
+
 class File(FileProposalAccess, AbstractFile):
     """Concrete storage file used by source-addon tests."""
 
@@ -358,37 +366,6 @@ class File(FileProposalAccess, AbstractFile):
         app_label = "storage"
         db_table = "test_storage_file"
         rebac_resource_type = "storage/file"
-
-
-class FileAttachment(AbstractFileAttachment):
-    """Concrete polymorphic file edge used by storage tests."""
-
-    class Meta(AbstractFileAttachment.Meta):
-        """Django model options for the canonical test file attachment."""
-
-        abstract = False
-        app_label = "storage"
-        db_table = "test_storage_file_attachment"
-        rebac_resource_type = "storage/file_attachment"
-
-
-class StorageRole(AbstractStorageRole):
-    """Concrete table-less REBAC anchor for the ``storage/role`` namespace.
-
-    The composer emits this anchor in the runtime; the bare test env must
-    register it too so the const-backed ``admin`` arm of ``storage/role`` (reached
-    for a non-member through ``storage/backend``/``storage/drive``'s
-    ``manager->effective_member``) resolves to a deny instead of raising
-    ``SchemaError``. ``managed = False`` — never a table, only a type anchor.
-    """
-
-    class Meta(AbstractStorageRole.Meta):
-        """Django model options for the canonical test storage role anchor."""
-
-        abstract = False
-        managed = False
-        app_label = "storage"
-        rebac_resource_type = "storage/role"
 
 
 class PostMetrics(AbstractPostMetrics):

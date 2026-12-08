@@ -199,9 +199,11 @@ def drain(feed, stream, *, bound=10):
 
 
 def messages(feed):
-    """Read the records actually landed by the engine."""
+    """Read every landed record, explicitly including trash for moderation assertions."""
 
-    return apps.get_model("messaging", "Message").objects.filter(channel_id=feed.pk, platform="youtube")
+    return apps.get_model("messaging", "Message").objects.including_trashed().filter(
+        channel_id=feed.pk, platform="youtube",
+    )
 
 
 def seed(feed, wire, *, count=2, hidden=False):
@@ -511,7 +513,8 @@ def test_youtube_history_engine_resumes_all_page_types_and_skips_zero_comments(f
     }
     assert not any(query.get("videoId") == "video-archive" for _, _, query, _ in calls)
     assert not any("allThreadsRelatedToChannelId" in query for _, _, query, _ in calls)
-    assert messages(feed).get(external_id="reply-b").parent.external_id == "comment-a"
+    # Message.reply_to owns conversation ancestry; Message.parent owns access.
+    assert messages(feed).get(external_id="reply-b").reply_to.external_id == "comment-a"
 
 
 def test_youtube_history_batches_fifty_video_ids(feed, monkeypatch, wire):
@@ -900,12 +903,9 @@ def test_youtube_polling_limit_protects_reply_units_on_the_real_ledger(feed, rep
     message = reply(feed, wire, actor=replier)
     feed.config = {"quota_limit": 100, "reply_reserve": 50}
     feed.save(update_fields=["config", "updated_at"])
-    quota = apps.get_model("posts", "Quota").objects
     now = AT.astimezone(ZoneInfo(YouTubeFeedBackend.quota_reset_timezone))
-    period = quota.open_period(
-        integration=feed, scope=feed.feed_backend.quota_scope(), reset_timezone="America/Los_Angeles", now=now,
-    )
-    quota.filter(pk=period.pk).update(quota_used=50)
+    # The quota owner opens and debits its system-written ledger under posts.quota.
+    period = feed.feed_backend.consume_quota(50, now=now)
     calls = transport(monkeypatch, lambda *args: wire["inserted_reply"])
     with pytest.raises(IntegrationError) as caught:
         step(feed, source(feed, "activity"))
@@ -1274,7 +1274,10 @@ def test_youtube_pinned_client_connect_error_is_native_not_sent(feed, replier, w
 
     from angee.integrate import http as integrate_http
 
-    monkeypatch.setattr(integrate_http, "resolved_addresses", lambda *args: (ipaddress.ip_address(address),))
+    # Resolution receives the outbound connect timeout under the current transport contract.
+    monkeypatch.setattr(
+        integrate_http, "resolved_addresses", lambda host, port, *, timeout: (ipaddress.ip_address(address),),
+    )
     connections = []
 
     def fail_connect(*args, **kwargs):
