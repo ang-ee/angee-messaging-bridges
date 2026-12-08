@@ -17,12 +17,12 @@ permissions:
 jobs:
   checks:
     # Keep this ref aligned with framework-ref so checks share the runtime contract.
-    uses: ang-ee/angee-django/.github/workflows/reusable-checks.yml@709577ea5b00d0cc3a40c90cee41cb890a85bdb2
+    uses: ang-ee/angee-django/.github/workflows/reusable-checks.yml@5a6c2d09de1a703d85d156b7557b92a29aad75e1
     secrets: inherit
     with:
       # The framework's .python-version holds the CPython pin the composed stack runs on.
       # Match the framework manifests used to generate this dependency lock.
-      framework-ref: "709577ea5b00d0cc3a40c90cee41cb890a85bdb2"
+      framework-ref: "5a6c2d09de1a703d85d156b7557b92a29aad75e1"
       # The framework's stack lane runs bridge pytest with this checkout's
       # configuration and checks fragments against the composed host's @angee/gql.
       uv-enabled: false
