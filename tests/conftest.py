@@ -29,6 +29,7 @@ from angee.graphql.schema import SCHEMA_PART_KEYS, GraphQLSchemas
 from angee.integrate.credentials import CredentialKind
 from angee.integrate.models import Credential as AbstractCredential
 from angee.integrate.models import ExternalAccount as AbstractExternalAccount
+from angee.integrate.models import HttpApiConnection as AbstractHttpApiConnection
 from angee.integrate.models import OAuthClient as AbstractOAuthClient
 from angee.integrate.models import Vendor as AbstractVendor
 from angee.integrate.models import WebhookSubscription as AbstractWebhookSubscription
@@ -134,6 +135,17 @@ class WebhookSubscription(AbstractWebhookSubscription):
         app_label = "integrate"
         db_table = "test_integrate_webhook_subscription"
         rebac_resource_type = "integrate/webhook_subscription"
+
+
+class HttpApiConnection(AbstractHttpApiConnection, Integration):
+    """Concrete HTTP API connection child: ``angee.integrate.schema`` binds it at import time."""
+
+    class Meta(AbstractHttpApiConnection.Meta):
+        """Django model options for the canonical test HTTP API connection."""
+
+        abstract = False
+        app_label = "integrate"
+        db_table = "test_integrate_http_api_connection"
 
 
 class VcsBridge(AbstractVcsBridge, Integration):
