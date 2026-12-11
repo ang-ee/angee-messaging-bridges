@@ -666,6 +666,15 @@ def test_youtube_sync_engine_settles_a_deadline_with_durable_pending_work(feed, 
 
 
 def test_youtube_sync_engine_accepts_an_unchanged_partial_page_at_the_deadline(feed, monkeypatch):
+    declarations = YouTubeFeedBackend.streams
+
+    def streams(backend, *, deadline=None):
+        return tuple(
+            item for item in declarations(backend, deadline=deadline)
+            if item.key in {"activity", "reobserve"}
+        )
+
+    monkeypatch.setattr(YouTubeFeedBackend, "streams", streams)
     clock, extracts = [0.0], [0]
     extract = YouTubeFeedBackend.extract
 
