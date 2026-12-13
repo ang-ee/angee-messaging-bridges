@@ -924,6 +924,32 @@ def test_signal_unverified_live_orphan_blocks_a_second_child(
     assert scripted_signal_cli.instances == []
 
 
+def test_signal_missing_binary_names_the_setting_to_fix(
+    settings: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A host without signal-cli latches the bridge with a message that says so, not a generic failure."""
+
+    from angee.integrate.errors import is_transient_failure, safe_integration_failure
+
+    session_module = _signal_module("session")
+    settings.SIGNAL_CLI_BIN = "/opt/angee/bin/signal-cli"
+
+    def missing(*_args: Any, **_kwargs: Any) -> Any:
+        raise FileNotFoundError(2, "No such file or directory", "/opt/angee/bin/signal-cli")
+
+    monkeypatch.setattr(session_module.subprocess, "Popen", missing)
+
+    with pytest.raises(session_module.SignalCliMissing) as raised:
+        session_module.SignalCliClient(tmp_path)
+
+    assert not is_transient_failure(raised.value)
+    assert safe_integration_failure(raised.value).message == (
+        "signal-cli was not found at '/opt/angee/bin/signal-cli'; install it on the worker host or set SIGNAL_CLI_BIN."
+    )
+
+
 def test_signal_attachment_cleanup_waits_for_landed_external_id(tmp_path: Path) -> None:
     """A failed ingest leaves signal-cli media available for the retry."""
 

@@ -17,6 +17,7 @@ from typing import IO, Any
 
 from django.conf import settings
 
+from angee.integrate.errors import IntegrationError
 from angee.integrate.live import STOP_JOIN_SECONDS
 from angee.messaging.session import LiveChannelSession
 from angee.messaging_integrate_signal.identity import SignalMediaFact, parsed_message, receive_envelope
@@ -53,6 +54,20 @@ class SignalCliEof(ConnectionError):
     """signal-cli closed stdout and therefore disconnected this session."""
 
 
+class SignalCliMissing(IntegrationError):
+    """The configured signal-cli executable does not exist on this worker host.
+
+    A missing binary is a broken setup a later attempt cannot outlive, so it
+    stays permanent and the bridge waits for the operator's repair; its
+    message names the setting to fix instead of the generic failure.
+    """
+
+    def __init__(self, binary: str) -> None:
+        super().__init__(
+            f"signal-cli was not found at {binary!r}; install it on the worker host or set SIGNAL_CLI_BIN."
+        )
+
+
 class SignalCliRpcError(RuntimeError):
     """One JSON-RPC error response with its vendor exception class names."""
 
@@ -84,13 +99,16 @@ class SignalCliClient:
         self._stdout_buffer = bytearray()
         self._reap_orphan()
         binary = str(getattr(settings, "SIGNAL_CLI_BIN", "signal-cli") or "signal-cli")
-        self.process: subprocess.Popen[bytes] = subprocess.Popen(
-            [binary, "--config", str(store), "jsonRpc"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            bufsize=0,
-            start_new_session=True,
-        )
+        try:
+            self.process: subprocess.Popen[bytes] = subprocess.Popen(
+                [binary, "--config", str(store), "jsonRpc"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                bufsize=0,
+                start_new_session=True,
+            )
+        except FileNotFoundError as error:
+            raise SignalCliMissing(binary) from error
         if self.process.stdin is None or self.process.stdout is None:
             self.process.kill()
             raise RuntimeError("signal-cli did not expose its JSON-RPC pipes.")
