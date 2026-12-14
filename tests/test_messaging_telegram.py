@@ -25,7 +25,7 @@ from angee.integrate.credentials import CredentialKind
 from angee.integrate.live import PairingState, session_store_path
 from angee.integrate.models import IntegrationRuntimeStatus
 from angee.messaging.models import Thread
-from tests.conftest import SchemaAddon, Vendor, wait_until
+from tests.conftest import SESSION_WAIT_SECONDS, SchemaAddon, Vendor
 from tests.messaging_fixtures import Message
 from tests.messaging_graphql_fixtures import (
     Channel,
@@ -617,10 +617,19 @@ def test_telegram_session_rotates_qr_accepts_password_and_claims_account(
     )
     reports: list[dict[str, Any]] = []
     report_progress = channel.report_progress
+    password_prompt = threading.Event()
+    retry_prompt = threading.Event()
 
     def spy(stage: Any, **payload: Any) -> None:
-        reports.append({"stage": stage, **payload})
+        # The operator must not write to SQLite until this prompt's progress write commits.
         report_progress(stage, **payload)
+        reports.append({"stage": stage, **payload})
+        pairing = payload.get("details", {}).get("pairing", {})
+        if pairing.get("state") == PairingState.AWAITING_PASSWORD:
+            if pairing.get("message") == "Incorrect Telegram two-step verification password. Try again.":
+                retry_prompt.set()
+            else:
+                password_prompt.set()
 
     monkeypatch.setattr(channel, "report_progress", spy)
 
@@ -629,32 +638,38 @@ def test_telegram_session_rotates_qr_accepts_password_and_claims_account(
         stop_event=threading.Event(),
     )
     submitted = "correct-horse-battery-staple"
+    session_finished = threading.Event()
+    failures: list[BaseException] = []
 
     def _submit_password() -> None:
-        wait_until(lambda: session.pairing is PairingState.AWAITING_PASSWORD)
-        with system_context(reason="test.messaging.telegram.session.password"):
-            operator_channel = Channel.objects.get(pk=channel.pk)
-            operator_channel.submit_pairing_password("wrong-password")
-        wait_until(
-            lambda: any(
-                report.get("details", {}).get("pairing", {}).get("message")
-                == "Incorrect Telegram two-step verification password. Try again."
-                for report in reports
-            )
-        )
-        with system_context(reason="test.messaging.telegram.session.password.retry"):
-            operator_channel = Channel.objects.get(pk=channel.pk)
-            operator_channel.submit_pairing_password(submitted)
+        try:
+            assert password_prompt.wait(timeout=SESSION_WAIT_SECONDS), "Timed out waiting for the password prompt"
+            with system_context(reason="test.messaging.telegram.session.password"):
+                operator_channel = Channel.objects.get(pk=channel.pk)
+                operator_channel.submit_pairing_password("wrong-password")
+            assert retry_prompt.wait(timeout=SESSION_WAIT_SECONDS), "Timed out waiting for the retry prompt"
+            with system_context(reason="test.messaging.telegram.session.password.retry"):
+                operator_channel = Channel.objects.get(pk=channel.pk)
+                operator_channel.submit_pairing_password(submitted)
+            assert session_finished.wait(timeout=SESSION_WAIT_SECONDS), "Timed out waiting for Telegram to disconnect"
+        except BaseException as error:
+            failures.append(error)
+            session.stop_event.set()
 
     operator = threading.Thread(target=_submit_password, daemon=True)
     _FakeTelegramClient.instances.clear()
-    operator.start()
     with system_context(reason="test.messaging.telegram.session.run"), channel.sync_lock() as acquired:
         assert acquired
-        outcome = session.run()
-    operator.join(timeout=1)
+        operator.start()
+        try:
+            outcome = session.run()
+        finally:
+            session_finished.set()
+            operator.join(timeout=SESSION_WAIT_SECONDS)
 
     assert not operator.is_alive()
+    if failures:
+        raise failures[0]
     assert outcome is PairingState.PAIRED
     client = _FakeTelegramClient.instances[-1]
     assert client.session.endswith("/telegram/" + str(channel.sqid) + "/session")
