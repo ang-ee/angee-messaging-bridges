@@ -69,7 +69,6 @@ angee-messaging-integrate-slack = {path = "../angee/src/angee/messaging_integrat
 angee-messaging-integrate-telegram = {workspace = true}
 angee-messaging-integrate-whatsapp = {workspace = true}
 angee-money = {path = "../angee/src/angee/money", editable = true}
-angee-nexus = {path = "../angee/src/angee/nexus", editable = true}
 angee-operator = {path = "../angee/src/angee/operator", editable = true}
 angee-parties = {path = "../angee/src/angee/parties", editable = true}
 angee-parties-integrate-carddav = {path = "../angee/src/angee/parties_integrate_carddav", editable = true}

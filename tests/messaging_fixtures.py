@@ -13,8 +13,6 @@ from angee.base.models.base import AngeeModel
 from angee.base.models.identity import SqidMixin
 from angee.messaging.models import ThreadedModelMixin
 from angee.messaging.testing.models import Address as Address
-from angee.messaging.testing.models import Circle as Circle
-from angee.messaging.testing.models import CircleMember as CircleMember
 from angee.messaging.testing.models import Directory as Directory
 from angee.messaging.testing.models import Folder as Folder
 from angee.messaging.testing.models import Fragment as Fragment
